@@ -5,6 +5,14 @@ from app.main import create_app
 from app.routes.checkout import CheckoutItem
 
 
+def test_checkout_post_route_is_registered_and_requires_authentication():
+    with TestClient(create_app()) as client:
+        response = client.post("/api/orders", json={})
+
+    assert response.status_code == 401
+    assert response.json() == {"error": "A bearer access token is required."}
+
+
 def test_checkout_fails_closed_without_gateway_before_creating_order():
     app = create_app()
     app.dependency_overrides[get_current_user] = lambda: {"id": "user-1"}

@@ -9,7 +9,7 @@ describe('Python API proxy', () => {
     const [url, init] = fetcher.mock.calls[0];
     expect(String(url)).toBe('http://127.0.0.1:8000/api/admin/products?draft=1');
     expect(init?.method).toBe('POST');
-    expect(init?.redirect).toBe('follow');
+    expect(init?.redirect).toBe('manual');
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer access-token');
     expect(new Headers(init?.headers).get('cookie')).toBeNull();
     expect(await new Response(init?.body).text()).toBe('{"name":"part"}');
@@ -25,5 +25,22 @@ describe('Python API proxy', () => {
     const fetcher = vi.fn(async (_url: string | URL | Request) => new Response('{"ok":true}', { status: 200 }));
     await forwardToPython(new Request('http://store.test/api/health'), 'modmyride-api:10000', null, fetcher);
     expect(String(fetcher.mock.calls[0][0])).toBe('http://modmyride-api:10000/api/health');
+  });
+
+  it('does not duplicate an API prefix when the configured backend URL includes it', async () => {
+    const fetcher = vi.fn(async (_url: string | URL | Request) => new Response('{"ok":true}', { status: 200 }));
+    await forwardToPython(new Request('https://store.test/api/orders', { method: 'POST', body: '{}' }), 'https://api.example/api', null, fetcher);
+    expect(String(fetcher.mock.calls[0][0])).toBe('https://api.example/api/orders');
+  });
+
+  it('fails clearly instead of following an upstream redirect for a payment request', async () => {
+    const fetcher = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(null, {
+      status: 307,
+      headers: { location: 'https://api.example/api/orders/' },
+    }));
+    const response = await forwardToPython(new Request('https://store.test/api/orders', { method: 'POST', body: '{}' }), 'https://api.example', null, fetcher);
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({ error: 'Python backend redirected this request. Set the backend URL to its final public HTTPS origin.' });
+    expect(fetcher.mock.calls[0][1]?.redirect).toBe('manual');
   });
 });
